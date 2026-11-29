@@ -8,8 +8,8 @@ from unittest import mock #(P:B) needs to restore the price registry
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
 from models import Movie, Showtime, Booking
-from factories import BookingFactory, PricingFactory
-from exceptions import InsufficientSeatsError, ValidationError #this is used instead of the bare value error
+from factories import BookingFactory
+
 
 class TestBookingSystem(unittest.TestCase):
     
@@ -18,11 +18,7 @@ class TestBookingSystem(unittest.TestCase):
         self.movie = Movie(1, "Inception", "A mind-bending thriller", "PG-13", 148)
         self.showtime = Showtime(101, self.movie, "2026-11-01", "7:00 PM", 10) # Starts with 10 seats
 
-        #(P:B) this rests the price after each test so the test doesn't effect each other
-        Patcher = mock.patch.dict(PricingFactory._prices)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
+    #---Sunny----
     def test_sunny_day_booking(self):
         """Sunny Day Test: Successfully book a standard number of seats."""
         booking = BookingFactory.create_booking(1001, 501, self.showtime, 2)
@@ -31,6 +27,7 @@ class TestBookingSystem(unittest.TestCase):
         self.assertEqual(booking.total_cost, 25.0)
         self.assertEqual(self.showtime.get_availability(), 8) # 10 - 2 = 8 seats left
         self.assertEqual(booking.status, "Confirmed")
+
 
     def test_rainy_day_overbooking(self):
         """Rainy Day Test: Attempting to book more seats than available should raise an error."""
