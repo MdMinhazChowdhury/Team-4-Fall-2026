@@ -7,6 +7,12 @@ class BookingFactory:
         """
         Factory method to instantiate a Booking object after verifying seat availability.
         """
+        #(P:B) any non whole, zero, and/or negative numbers should be rejected
+        if isinstance(ticket_count, bool) or not isinstance(ticket_count,int):
+            raise ValueError("Ticket count must be a whole number.")
+        if ticket_count < 1:
+            raise ValueError("Ticket count must be a positive integer.")
+        
         if showtime.get_availability() < ticket_count:
             raise ValueError("Not enough available seats for this showtime.")
         

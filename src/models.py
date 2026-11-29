@@ -24,6 +24,10 @@ class Showtime:
         return self.available_seats
 
     def update_seats(self, count: int):
+        #(P:B) a negative count was adding seats back and a count over the avalibe seats let seats go below 0
+        if count < 0 or count > self.available_seats:
+            raise ValueError("Invalid seat count for showtime.")
+        
         self.available_seats -= count
 
 
@@ -42,3 +46,5 @@ class Booking:
 
     def get_confirmation(self) -> str:
         return f"Booking #{self.booking_id}: {self.ticket_count} ticket(s) for {self.showtime.movie.title} on {self.showtime.date} at {self.showtime.time}."
+
+    
