@@ -9,7 +9,7 @@ class BookingFactory:
         """
         #(P:B) any non whole, zero, and/or negative numbers should be rejected
         if isinstance(ticket_count, bool) or not isinstance(ticket_count,int):
-            raise ValueError("Ticket count must be a whole number.")
+            raise TypeError("Ticket count must be a whole number.")
         if ticket_count < 1:
             raise ValueError("Ticket count must be a positive integer.")
         
