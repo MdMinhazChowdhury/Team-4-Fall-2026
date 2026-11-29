@@ -24,6 +24,11 @@ class Showtime:
         return self.available_seats
 
     def update_seats(self, count: int):
+
+        #(P:B) a negative count was back and a count over the available seats let seats go back to 0
+        if count < 0 or count > self.available_seats:
+            raise ValueError("Invalid seat count for update.")
+        
         self.available_seats -= count
 
 
