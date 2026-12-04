@@ -1,5 +1,8 @@
 # src/factories.py
-from models import Booking, Showtime
+try:
+    from .models import Booking, Showtime
+except ImportError:
+    from models import Booking, Showtime
 
 class BookingFactory:
     @staticmethod
