@@ -17,7 +17,32 @@ class BookingFactory:
         #(P:B) added: an onknown ticket type should be rejected before any seats are taken
         ticket_type = PricingFactory.normalize_type(ticket_type)
 
-        
+        #(P:B)  if the customer picked seats, the number of seats has to match the tickets, and the showtime checks that every seat exists and is free
+        if seats is not None:
+            if not isinstance(seats, (list,tuple)) or len(seats) != ticket_count:
+                raise ValueError("Number of seats must match the ticket count.")
+            chosen = showtime.reserve_seats_labels(seats)
+        else:
+            if showtime.get_availability() < ticket_count:
+                raise ValueError("Not enough available seats for this showtime.")
+            # after a successful booking, the showtime will automatically assign seats to the booking
+            chosen = showtime.update_seats(ticket_count)
+
+        #(P:B) if making a booking fails after seats were taken, the seats are given back so nothing is lost.  This is done by the Booking class, which will call showtime.release_seats() if the booking fails to be created
+        try:
+            return Booking(booking_id, customer_id, showtime, ticket_count, ticket_type, chosen or [])
+        except Exception:
+            if chosen:
+                showtime.release_seats(chosen)
+            raise
+
+class PricingFactory:
+        _pricing = {
+            "adult": 12.00,
+            "child": 8.00,
+            "senior": 10.00
+        }
+       
         if showtime.get_availability() < ticket_count:
             raise ValueError("Not enough available seats for this showtime.")
         
