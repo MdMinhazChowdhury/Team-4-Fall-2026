@@ -29,9 +29,8 @@ class Showtime:
         self.movie = movie
         self.date = date
         self.time = time
-        self.available_seats = available_seats
 
-    
+       
         if isinstance(seats_per_row, bool) or not isinstance(seats_per_row, int) or seats_per_row < 1:
             raise ValueError("Seats per row must be a positive integer.")
         self.seats_per_row = seats_per_row
@@ -44,8 +43,13 @@ class Showtime:
     def available_seats(self) -> int:
         return self.total_seats - len(self._taken)
 
+    def _label(self, index) -> str:
+        row = index // self.seats_per_row
+        seat = index % self.seats_per_row + 1
+        return f"{_row_name(row)}{seat}"
+
     # (P:B) seat number for a seat name, refuses names that do not exist like z99 or A0
-        def _index(self, label) -> int:
+    def _index(self, label) -> int:
             match = re.fullmatch(r"([A-Z]+)(\d+)", label.strip().upper()) if isinstance(label, str) else None
             if match is None:
                 raise ValueError(f"Seat {label} is not a valid seat name.")
@@ -139,10 +143,26 @@ class Booking:
         self.status = "Confirmed"
     #(P:B) changed: the price now comes from PricingFactory by ticket type instead of a fixed 12.50, the import is inside the method so models and factories do not import each other in a loop, and it works from the GUI folder too
     def calculate_cost(self) -> float:
+        try:
+            from factories import PricingFactory
+        except ImportError:
+            from src.factories import PricingFactory
+        return round(self.ticket_count * PricingFactory.get_price(self.ticket_type), 2)
         # Example pricing logic: $12.50 per ticket
         return self.ticket_count * 12.50
 
     def get_confirmation(self) -> str:
         return f"Booking #{self.booking_id}: {self.ticket_count} ticket(s) for {self.showtime.movie.title} on {self.showtime.date} at {self.showtime.time}."
+
+    #(P:B) added: the seat names as text for the screen, like A1, A2
+    def get_seat_text(self) -> str:
+        return ", ".join(self.seats) if self.seats else "No seats assigned"
+ 
+    #(P:B) added: cancels the booking and gives its seats back (FR9), a booking cannot be cancelled twice
+    def cancel(self):
+        if self.status == "Cancelled":
+            raise ValueError("Booking is already cancelled.")
+        self.showtime.release_seats(self.seats)
+        self.status = "Cancelled"
 
     

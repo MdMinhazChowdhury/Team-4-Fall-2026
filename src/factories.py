@@ -1,6 +1,8 @@
 # src/factories.py
-from models import Booking, Showtime
-
+try:
+    from models import Booking, Showtime
+except ImportError:
+    from src.models import Booking, Showtime
 class BookingFactory:
     @staticmethod
     #(P:B) added ticket_type (FR7) and seats (FR5), the old 4 values still work and give an adult ticket with seats picked automatically
@@ -37,7 +39,7 @@ class BookingFactory:
             raise
 
 class PricingFactory:
-     _pricing = {
+    _pricing = {
         "adult": 12.50,
         "child": 8.00,
         "senior": 10.00 
@@ -64,11 +66,3 @@ class PricingFactory:
             raise ValueError("Price must be a real number greater than zero.")
         PricingFactory._pricing[ticket_type.strip().lower()] = float(price)
         
-        if showtime.get_availability() < ticket_count:
-            raise ValueError("Not enough available seats for this showtime.")
-        
-        # Deduct seats upon successful creation
-        showtime.update_seats(ticket_count)
-        
-        # Return the newly instantiated Booking object
-        return Booking(booking_id, customer_id, showtime, ticket_count)
