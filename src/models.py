@@ -70,8 +70,12 @@ class Showtime:
         return self.available_seats
 
     def update_seats(self, count: int):
-        #(P:B) a negative count was adding seats back and a count over the avalibe seats let seats go below 0
-        if count < 0 or count > self.available_seats:
+        if (
+            isinstance(count, bool)
+            or not isinstance(count, int)
+            or count < 0
+            or count > self.available_seats
+        ):
             raise ValueError("Invalid seat count for showtime.")
 
         #(P:B) this used to only lower a number, now it takes the first free seats and returns their names, the lowest free

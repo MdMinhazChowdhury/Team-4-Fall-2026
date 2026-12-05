@@ -8,8 +8,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from gui.sample_data import MOVIES, SHOWTIMES
-from src.factories import BookingFactory
+from src.factories import BookingFactory, PricingFactory
+from src.database import CinemaDatabase
 
 
 class MovieBookingApp:
@@ -32,14 +32,15 @@ class MovieBookingApp:
             "secondary": "#AAAAAA",
         }
 
-        self.movies = MOVIES
-        self.showtimes = SHOWTIMES
-        self.bookings = []
-        self.next_booking_id = 1
-        self.customer_id = 1
+        self.database = CinemaDatabase()
+        self.database.initialize(seed=True)
+        self.movies = self.database.get_movies()
+        self.showtimes = self.database.get_showtimes()
+        self.current_user = None
+        self.next_booking_id = self.database.get_next_booking_id()
         self.create_styles()
         self.create_layout()
-        self.show_home()
+        self.show_login()
 
     def create_styles(self):
 
@@ -88,6 +89,8 @@ class MovieBookingApp:
         self.create_nav_button("Home", self.show_home)
         self.create_nav_button("Movies", self.show_movies)
         self.create_nav_button("My Bookings", self.show_bookings)
+        self.create_nav_button("Account", self.show_account)
+        self.create_nav_button("Administration", self.show_administration)
 
         # Main content area container
         self.content_container = tk.Frame(self.container, bg=self.colors["background"])
@@ -184,6 +187,942 @@ class MovieBookingApp:
 
             self.canvas.yview_moveto(0)
 
+    def show_login(self):
+        self.clear_content()
+
+        tk.Label(
+            self.content,
+            text="Log In",
+            font=("Arial", 28, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(10, 25))
+
+        form = tk.Frame(self.content, bg=self.colors["panel"], padx=25, pady=25)
+        form.pack(anchor="w", fill="x", pady=10)
+
+        tk.Label(
+            form,
+            text="Username",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        username_entry = tk.Entry(form, font=("Arial", 12), width=30)
+        username_entry.pack(anchor="w", pady=(5, 15))
+
+        tk.Label(
+            form,
+            text="Password",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        password_entry = tk.Entry(form, font=("Arial", 12), width=30, show="*")
+        password_entry.pack(anchor="w", pady=(5, 20))
+
+        def login():
+            try:
+                user = self.database.authenticate_user(
+                    username_entry.get(),
+                    password_entry.get(),
+                )
+            except ValueError as error:
+                messagebox.showerror("Login Error", str(error))
+                return
+
+            if user is None:
+                messagebox.showerror(
+                    "Login Error",
+                    "Incorrect username or password.",
+                )
+                return
+
+            self.current_user = user
+            messagebox.showinfo(
+                "Logged In",
+                f"Welcome, {user['username']}!",
+            )
+            self.show_home()
+
+        tk.Button(
+            form,
+            text="Log In",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=login,
+        ).pack(anchor="w")
+
+        tk.Button(
+            self.content,
+            text="Create an account",
+            font=("Arial", 10),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+            relief="flat",
+            cursor="hand2",
+            command=self.show_register,
+        ).pack(anchor="w", pady=(15, 0))
+
+        tk.Button(
+            self.content,
+            text="Create an administrator account",
+            font=("Arial", 10),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+            relief="flat",
+            cursor="hand2",
+            command=self.show_admin_register,
+        ).pack(anchor="w", pady=(5, 0))
+
+    def show_admin_register(self):
+        self.clear_content()
+
+        tk.Label(
+            self.content,
+            text="Administrator Setup",
+            font=("Arial", 28, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(10, 10))
+        tk.Label(
+            self.content,
+            text="A valid administrator setup password is required.",
+            font=("Arial", 11),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(0, 15))
+
+        form = tk.Frame(self.content, bg=self.colors["panel"], padx=25, pady=25)
+        form.pack(anchor="w", fill="x", pady=10)
+
+        tk.Label(
+            form,
+            text="Username",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        username_entry = tk.Entry(form, font=("Arial", 12), width=30)
+        username_entry.pack(anchor="w", pady=(5, 15))
+
+        tk.Label(
+            form,
+            text="Account password",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        password_entry = tk.Entry(form, font=("Arial", 12), width=30, show="*")
+        password_entry.pack(anchor="w", pady=(5, 15))
+
+        tk.Label(
+            form,
+            text="Administrator setup password",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        setup_password_entry = tk.Entry(
+            form,
+            font=("Arial", 12),
+            width=30,
+            show="*",
+        )
+        setup_password_entry.pack(anchor="w", pady=(5, 20))
+
+        def register_administrator():
+            try:
+                user = self.database.create_user(
+                    username_entry.get(),
+                    password_entry.get(),
+                    role="administrator",
+                    admin_setup_password=setup_password_entry.get(),
+                )
+            except ValueError as error:
+                messagebox.showerror("Administrator Setup", str(error))
+                return
+
+            self.current_user = user
+            messagebox.showinfo(
+                "Administrator Created",
+                f"Welcome, {user['username']}!",
+            )
+            self.show_home()
+
+        tk.Button(
+            form,
+            text="Create Administrator Account",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=register_administrator,
+        ).pack(anchor="w")
+
+        tk.Button(
+            self.content,
+            text="Back to Log In",
+            font=("Arial", 10),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+            relief="flat",
+            cursor="hand2",
+            command=self.show_login,
+        ).pack(anchor="w", pady=(15, 0))
+
+    def show_register(self):
+        self.clear_content()
+
+        tk.Label(
+            self.content,
+            text="Create Account",
+            font=("Arial", 28, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(10, 25))
+
+        form = tk.Frame(self.content, bg=self.colors["panel"], padx=25, pady=25)
+        form.pack(anchor="w", fill="x", pady=10)
+
+        tk.Label(
+            form,
+            text="Username",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        username_entry = tk.Entry(form, font=("Arial", 12), width=30)
+        username_entry.pack(anchor="w", pady=(5, 15))
+
+        tk.Label(
+            form,
+            text="Password",
+            font=("Arial", 11),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+        ).pack(anchor="w")
+        password_entry = tk.Entry(form, font=("Arial", 12), width=30, show="*")
+        password_entry.pack(anchor="w", pady=(5, 20))
+
+        def register():
+            try:
+                user = self.database.create_user(
+                    username_entry.get(),
+                    password_entry.get(),
+                )
+            except ValueError as error:
+                messagebox.showerror("Account Error", str(error))
+                return
+
+            self.current_user = user
+            messagebox.showinfo(
+                "Account Created",
+                f"Welcome, {user['username']}!",
+            )
+            self.show_home()
+
+        tk.Button(
+            form,
+            text="Create Account",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=register,
+        ).pack(anchor="w")
+
+        tk.Button(
+            self.content,
+            text="Already have an account? Log in",
+            font=("Arial", 10),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+            relief="flat",
+            cursor="hand2",
+            command=self.show_login,
+        ).pack(anchor="w", pady=(15, 0))
+
+    def show_account(self):
+        if self.current_user is None:
+            self.show_login()
+            return
+
+        self.clear_content()
+        tk.Label(
+            self.content,
+            text="Account",
+            font=("Arial", 28, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(10, 20))
+
+        tk.Label(
+            self.content,
+            text=f"Username: {self.current_user['username']}",
+            font=("Arial", 13),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=5)
+
+        tk.Label(
+            self.content,
+            text=f"Role: {self.current_user['role']}",
+            font=("Arial", 11),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=5)
+
+        tk.Button(
+            self.content,
+            text="Log Out",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=self.logout,
+        ).pack(anchor="w", pady=(20, 0))
+
+    def refresh_catalog(self):
+        self.movies = self.database.get_movies()
+        self.showtimes = self.database.get_showtimes()
+
+    def require_administrator(self):
+        return (
+            self.current_user is not None
+            and self.current_user["role"] == "administrator"
+        )
+
+    def show_administration(self):
+        if not self.require_administrator():
+            messagebox.showerror(
+                "Access Denied",
+                "Administrator access is required.",
+            )
+            self.show_account()
+            return
+
+        self.clear_content()
+        self.refresh_catalog()
+
+        tk.Label(
+            self.content,
+            text="Administration",
+            font=("Arial", 28, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(10, 20))
+
+        tk.Button(
+            self.content,
+            text="Add Movie",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=self.open_add_movie,
+        ).pack(anchor="w", pady=(0, 15))
+
+        tk.Label(
+            self.content,
+            text="Movies",
+            font=("Arial", 18, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(5, 10))
+
+        for movie in self.movies:
+            card = tk.Frame(
+                self.content,
+                bg=self.colors["panel"],
+                padx=15,
+                pady=12,
+            )
+            card.pack(fill="x", pady=5)
+
+            tk.Label(
+                card,
+                text=f"{movie.title} ({movie.rating}) - {movie.runtime} mins",
+                font=("Arial", 12, "bold"),
+                fg=self.colors["text"],
+                bg=self.colors["panel"],
+            ).pack(anchor="w")
+
+            tk.Label(
+                card,
+                text=movie.description,
+                font=("Arial", 10),
+                fg=self.colors["secondary"],
+                bg=self.colors["panel"],
+                wraplength=700,
+                justify="left",
+            ).pack(anchor="w", pady=(5, 8))
+
+            button_row = tk.Frame(card, bg=self.colors["panel"])
+            button_row.pack(anchor="w")
+
+            tk.Button(
+                button_row,
+                text="Edit",
+                font=("Arial", 9),
+                fg=self.colors["text"],
+                bg=self.colors["accent"],
+                relief="flat",
+                padx=10,
+                pady=5,
+                command=lambda selected_movie=movie: self.open_edit_movie(
+                    selected_movie
+                ),
+            ).pack(side="left", padx=(0, 8))
+
+            tk.Button(
+                button_row,
+                text="Delete",
+                font=("Arial", 9),
+                fg=self.colors["text"],
+                bg="#444444",
+                relief="flat",
+                padx=10,
+                pady=5,
+                command=lambda selected_movie=movie: self.delete_movie(
+                    selected_movie
+                ),
+            ).pack(side="left")
+
+        tk.Label(
+            self.content,
+            text="Showtimes",
+            font=("Arial", 18, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(25, 10))
+
+        tk.Button(
+            self.content,
+            text="Add Showtime",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=self.open_add_showtime,
+        ).pack(anchor="w", pady=(0, 15))
+
+        for showtime in self.showtimes:
+            card = tk.Frame(
+                self.content,
+                bg=self.colors["panel"],
+                padx=15,
+                pady=12,
+            )
+            card.pack(fill="x", pady=5)
+
+            tk.Label(
+                card,
+                text=(
+                    f"{showtime.movie.title} - {showtime.date} "
+                    f"{showtime.time} - {showtime.available_seats} seats"
+                ),
+                font=("Arial", 12, "bold"),
+                fg=self.colors["text"],
+                bg=self.colors["panel"],
+            ).pack(anchor="w", pady=(0, 8))
+
+            button_row = tk.Frame(card, bg=self.colors["panel"])
+            button_row.pack(anchor="w")
+
+            tk.Button(
+                button_row,
+                text="Edit",
+                font=("Arial", 9),
+                fg=self.colors["text"],
+                bg=self.colors["accent"],
+                relief="flat",
+                padx=10,
+                pady=5,
+                command=lambda selected_showtime=showtime: self.open_edit_showtime(
+                    selected_showtime
+                ),
+            ).pack(side="left", padx=(0, 8))
+
+            tk.Button(
+                button_row,
+                text="Delete",
+                font=("Arial", 9),
+                fg=self.colors["text"],
+                bg="#444444",
+                relief="flat",
+                padx=10,
+                pady=5,
+                command=lambda selected_showtime=showtime: self.delete_showtime(
+                    selected_showtime
+                ),
+            ).pack(side="left")
+
+        tk.Label(
+            self.content,
+            text="Accounts",
+            font=("Arial", 18, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(25, 10))
+
+        tk.Button(
+            self.content,
+            text="Create Account",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            activebackground="#B20710",
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=self.open_create_account,
+        ).pack(anchor="w", pady=(0, 15))
+
+        for account in self.database.get_users(
+            self.current_user["user_id"]
+        ):
+            card = tk.Frame(
+                self.content,
+                bg=self.colors["panel"],
+                padx=15,
+                pady=12,
+            )
+            card.pack(fill="x", pady=5)
+
+            tk.Label(
+                card,
+                text=f"{account['username']} - {account['role']}",
+                font=("Arial", 12, "bold"),
+                fg=self.colors["text"],
+                bg=self.colors["panel"],
+            ).pack(side="left")
+
+            if account["user_id"] != self.current_user["user_id"]:
+                tk.Button(
+                    card,
+                    text="Delete",
+                    font=("Arial", 9),
+                    fg=self.colors["text"],
+                    bg="#444444",
+                    relief="flat",
+                    padx=10,
+                    pady=5,
+                    command=lambda selected_account=account: self.delete_account(
+                        selected_account
+                    ),
+                ).pack(side="right")
+
+        tk.Label(
+            self.content,
+            text="All Bookings",
+            font=("Arial", 18, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(25, 10))
+
+        all_bookings = self.database.get_all_bookings(
+            self.current_user["user_id"]
+        )
+        if not all_bookings:
+            tk.Label(
+                self.content,
+                text="There are no bookings yet.",
+                font=("Arial", 11),
+                fg=self.colors["secondary"],
+                bg=self.colors["background"],
+            ).pack(anchor="w")
+
+        for booking in all_bookings:
+            card = tk.Frame(
+                self.content,
+                bg=self.colors["panel"],
+                padx=15,
+                pady=12,
+            )
+            card.pack(fill="x", pady=5)
+
+            username = booking["username"] or "Account deleted"
+            tk.Label(
+                card,
+                text=(
+                    f"Booking #{booking['booking_id']} - {username} - "
+                    f"{booking['status']}"
+                ),
+                font=("Arial", 12, "bold"),
+                fg=self.colors["text"],
+                bg=self.colors["panel"],
+            ).pack(anchor="w")
+
+            tk.Label(
+                card,
+                text=(
+                    f"{booking['movie_title']} | {booking['show_date']} "
+                    f"at {booking['show_time']}"
+                ),
+                font=("Arial", 10),
+                fg=self.colors["text"],
+                bg=self.colors["panel"],
+            ).pack(anchor="w", pady=(5, 0))
+
+            tk.Label(
+                card,
+                text=(
+                    f"Tickets: {booking['ticket_count']} | "
+                    f"Type: {booking['ticket_type']} | "
+                    f"Total: ${booking['total_cost']:.2f}"
+                ),
+                font=("Arial", 10),
+                fg=self.colors["secondary"],
+                bg=self.colors["panel"],
+            ).pack(anchor="w", pady=(3, 0))
+            if booking["seats"]:
+                tk.Label(
+                    card,
+                    text=f"Seats: {', '.join(booking['seats'])}",
+                    font=("Arial", 10),
+                    fg=self.colors["secondary"],
+                    bg=self.colors["panel"],
+                ).pack(anchor="w", pady=(3, 0))
+
+    def open_create_account(self):
+        window = tk.Toplevel(self.root)
+        window.title("Create Account")
+        window.configure(bg=self.colors["background"])
+        window.resizable(False, False)
+
+        tk.Label(
+            window,
+            text="Username",
+            font=("Arial", 10),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", padx=20, pady=(12, 3))
+        username_entry = tk.Entry(window, width=40)
+        username_entry.pack(padx=20)
+
+        tk.Label(
+            window,
+            text="Password",
+            font=("Arial", 10),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", padx=20, pady=(12, 3))
+        password_entry = tk.Entry(window, width=40, show="*")
+        password_entry.pack(padx=20)
+
+        tk.Label(
+            window,
+            text="Role",
+            font=("Arial", 10),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", padx=20, pady=(12, 3))
+        role = tk.StringVar(value="customer")
+        tk.OptionMenu(window, role, "customer", "administrator").pack(
+            fill="x",
+            padx=20,
+        )
+
+        tk.Label(
+            window,
+            text="Administrator setup password (required for admins)",
+            font=("Arial", 10),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", padx=20, pady=(12, 3))
+        setup_password_entry = tk.Entry(window, width=40, show="*")
+        setup_password_entry.pack(padx=20)
+
+        def create_account():
+            try:
+                self.database.create_managed_user(
+                    self.current_user["user_id"],
+                    username_entry.get(),
+                    password_entry.get(),
+                    role.get(),
+                    admin_setup_password=setup_password_entry.get(),
+                )
+                window.destroy()
+                self.show_administration()
+                messagebox.showinfo(
+                    "Account Created",
+                    "The account was created successfully.",
+                )
+            except (ValueError, PermissionError) as error:
+                messagebox.showerror(
+                    "Account Error",
+                    str(error),
+                    parent=window,
+                )
+
+        tk.Button(
+            window,
+            text="Create Account",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=create_account,
+        ).pack(pady=20)
+
+    def delete_account(self, account):
+        if not messagebox.askyesno(
+            "Delete Account",
+            f"Delete account '{account['username']}'?",
+        ):
+            return
+
+        try:
+            self.database.delete_user(
+                self.current_user["user_id"],
+                account["user_id"],
+            )
+            self.show_administration()
+            messagebox.showinfo(
+                "Account Deleted",
+                f"Account '{account['username']}' was deleted.",
+            )
+        except (ValueError, PermissionError) as error:
+            messagebox.showerror("Account Error", str(error))
+
+    def open_add_movie(self):
+        self._open_movie_editor(title="Add Movie")
+
+    def open_edit_movie(self, movie):
+        self._open_movie_editor(title="Edit Movie", movie=movie)
+
+    def _open_movie_editor(self, title, movie=None):
+        window = tk.Toplevel(self.root)
+        window.title(title)
+        window.configure(bg=self.colors["background"])
+        window.resizable(False, False)
+
+        fields = [
+            ("Title", movie.title if movie else ""),
+            ("Description", movie.description if movie else ""),
+            ("Rating", movie.rating if movie else ""),
+            ("Runtime", str(movie.runtime) if movie else ""),
+        ]
+        entries = {}
+
+        for label_text, initial_value in fields:
+            tk.Label(
+                window,
+                text=label_text,
+                font=("Arial", 10),
+                fg=self.colors["text"],
+                bg=self.colors["background"],
+            ).pack(anchor="w", padx=20, pady=(12, 3))
+
+            entry = tk.Entry(window, width=50)
+            entry.insert(0, initial_value)
+            entry.pack(padx=20)
+            entries[label_text] = entry
+
+        def save():
+            try:
+                runtime = int(entries["Runtime"].get())
+                if movie is None:
+                    self.database.add_movie(
+                        self.current_user["user_id"],
+                        entries["Title"].get(),
+                        entries["Description"].get(),
+                        entries["Rating"].get(),
+                        runtime,
+                    )
+                else:
+                    self.database.update_movie(
+                        self.current_user["user_id"],
+                        movie.movie_id,
+                        entries["Title"].get(),
+                        entries["Description"].get(),
+                        entries["Rating"].get(),
+                        runtime,
+                    )
+                window.destroy()
+                self.refresh_catalog()
+                self.show_administration()
+            except (ValueError, PermissionError) as error:
+                messagebox.showerror("Movie Error", str(error), parent=window)
+
+        tk.Button(
+            window,
+            text="Save",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=save,
+        ).pack(pady=20)
+
+    def delete_movie(self, movie):
+        if not messagebox.askyesno(
+            "Delete Movie",
+            f"Delete '{movie.title}'?",
+        ):
+            return
+
+        try:
+            self.database.delete_movie(
+                self.current_user["user_id"],
+                movie.movie_id,
+            )
+            self.refresh_catalog()
+            self.show_administration()
+        except (ValueError, PermissionError) as error:
+            messagebox.showerror("Delete Error", str(error))
+
+    def open_add_showtime(self):
+        self._open_showtime_editor(title="Add Showtime")
+
+    def open_edit_showtime(self, showtime):
+        self._open_showtime_editor(title="Edit Showtime", showtime=showtime)
+
+    def _open_showtime_editor(self, title, showtime=None):
+        if not self.movies:
+            messagebox.showerror(
+                "Showtime Error",
+                "Add a movie before adding a showtime.",
+            )
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title(title)
+        window.configure(bg=self.colors["background"])
+        window.resizable(False, False)
+
+        tk.Label(
+            window,
+            text="Movie",
+            font=("Arial", 10),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", padx=20, pady=(12, 3))
+
+        movie_names = [movie.title for movie in self.movies]
+        selected_movie_name = tk.StringVar(
+            value=showtime.movie.title if showtime else movie_names[0]
+        )
+        tk.OptionMenu(window, selected_movie_name, *movie_names).pack(
+            fill="x",
+            padx=20,
+        )
+
+        fields = [
+            ("Date", showtime.date if showtime else ""),
+            ("Time", showtime.time if showtime else ""),
+            (
+                "Available seats",
+                str(showtime.available_seats) if showtime else "",
+            ),
+        ]
+        entries = {}
+
+        for label_text, initial_value in fields:
+            tk.Label(
+                window,
+                text=label_text,
+                font=("Arial", 10),
+                fg=self.colors["text"],
+                bg=self.colors["background"],
+            ).pack(anchor="w", padx=20, pady=(12, 3))
+
+            entry = tk.Entry(window, width=40)
+            entry.insert(0, initial_value)
+            entry.pack(padx=20)
+            entries[label_text] = entry
+
+        def save():
+            try:
+                selected_movie = next(
+                    movie
+                    for movie in self.movies
+                    if movie.title == selected_movie_name.get()
+                )
+                available_seats = int(entries["Available seats"].get())
+
+                if showtime is None:
+                    self.database.add_showtime(
+                        self.current_user["user_id"],
+                        selected_movie.movie_id,
+                        entries["Date"].get(),
+                        entries["Time"].get(),
+                        available_seats,
+                    )
+                else:
+                    self.database.update_showtime(
+                        self.current_user["user_id"],
+                        showtime.showtime_id,
+                        selected_movie.movie_id,
+                        entries["Date"].get(),
+                        entries["Time"].get(),
+                        available_seats,
+                    )
+
+                window.destroy()
+                self.refresh_catalog()
+                self.show_administration()
+            except (ValueError, PermissionError) as error:
+                messagebox.showerror("Showtime Error", str(error), parent=window)
+
+        tk.Button(
+            window,
+            text="Save",
+            font=("Arial", 11, "bold"),
+            fg=self.colors["text"],
+            bg=self.colors["accent"],
+            relief="flat",
+            padx=18,
+            pady=8,
+            command=save,
+        ).pack(pady=20)
+
+    def delete_showtime(self, showtime):
+        if not messagebox.askyesno(
+            "Delete Showtime",
+            f"Delete {showtime.movie.title} at {showtime.time}?",
+        ):
+            return
+
+        try:
+            self.database.delete_showtime(
+                self.current_user["user_id"],
+                showtime.showtime_id,
+            )
+            self.refresh_catalog()
+            self.show_administration()
+        except (ValueError, PermissionError) as error:
+            messagebox.showerror("Delete Error", str(error))
+
+    def logout(self):
+        self.current_user = None
+        messagebox.showinfo("Logged Out", "You have been logged out.")
+        self.show_login()
 
     def show_home(self):
 
@@ -425,7 +1364,7 @@ class MovieBookingApp:
         # Find showtimes belonging to the selected movie
         movie_showtimes = [
             showtime
-            for showtime in SHOWTIMES
+            for showtime in self.showtimes
             if showtime.movie.movie_id == movie.movie_id
         ]
 
@@ -553,10 +1492,178 @@ class MovieBookingApp:
 
         ticket_input.pack(anchor="w")
 
-        # Display total price
+        tk.Label(
+            self.content,
+            text="Ticket type:",
+            font=("Arial", 12),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(15, 5))
+
+        pricing = PricingFactory.get_pricing()
+        ticket_type = tk.StringVar(value="adult")
+        ticket_type_input = ttk.Combobox(
+            self.content,
+            textvariable=ticket_type,
+            values=list(pricing),
+            state="readonly",
+            width=12,
+        )
+        ticket_type_input.pack(anchor="w")
+
+        tk.Label(
+            self.content,
+            text="Choose seats (or leave unselected for automatic assignment):",
+            font=("Arial", 12),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(15, 5))
+
+        selected_seats = []
+        seat_buttons = {}
+        seat_map = tk.Frame(self.content, bg=self.colors["background"])
+        seat_map.pack(anchor="w")
+        seat_legend = tk.Frame(self.content, bg=self.colors["background"])
+        seat_legend.pack(anchor="w", pady=(5, 0))
+        for label, color in (
+            ("Available", self.colors["panel"]),
+            ("Selected", self.colors["accent"]),
+            ("Taken", "#555555"),
+        ):
+            tk.Label(
+                seat_legend,
+                text="  ",
+                bg=color,
+            ).pack(side="left", padx=(0, 4))
+            tk.Label(
+                seat_legend,
+                text=label,
+                fg=self.colors["secondary"],
+                bg=self.colors["background"],
+            ).pack(side="left", padx=(0, 12))
+
+        selected_seat_label = tk.Label(
+            self.content,
+            text="Seats will be assigned automatically.",
+            font=("Arial", 10),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+        )
+        selected_seat_label.pack(anchor="w", pady=(8, 0))
+
+        def refresh_seat_buttons():
+            selected = set(selected_seats)
+            for label, button in seat_buttons.items():
+                if showtime.is_seat_taken(label):
+                    button.config(
+                        state="disabled",
+                        bg="#555555",
+                        fg=self.colors["secondary"],
+                        disabledforeground=self.colors["secondary"],
+                        cursor="arrow",
+                    )
+                elif label in selected:
+                    button.config(
+                        state="normal",
+                        bg=self.colors["accent"],
+                        fg=self.colors["text"],
+                        cursor="hand2",
+                    )
+                elif len(selected) >= int(ticket_count.get()):
+                    button.config(
+                        state="disabled",
+                        bg=self.colors["panel"],
+                        fg=self.colors["secondary"],
+                        disabledforeground=self.colors["secondary"],
+                        cursor="arrow",
+                    )
+                else:
+                    button.config(
+                        state="normal",
+                        bg=self.colors["panel"],
+                        fg=self.colors["text"],
+                        cursor="hand2",
+                    )
+
+        def update_seat_status():
+            count = int(ticket_count.get())
+            refresh_seat_buttons()
+            if selected_seats:
+                selected_seat_label.config(
+                    text=(
+                        f"Selected {len(selected_seats)} of {count}: "
+                        f"{', '.join(selected_seats)}"
+                    )
+                )
+                can_confirm = len(selected_seats) == count
+            else:
+                selected_seat_label.config(
+                    text="Seats will be assigned automatically."
+                )
+                can_confirm = True
+
+            if showtime.get_availability() == 0:
+                can_confirm = False
+            confirm_button.config(
+                state="normal" if can_confirm else "disabled"
+            )
+
+        def toggle_seat(label):
+            if label in selected_seats:
+                selected_seats.remove(label)
+            elif len(selected_seats) < int(ticket_count.get()):
+                selected_seats.append(label)
+            update_seat_status()
+
+        def clear_selected_seats():
+            selected_seats.clear()
+            update_seat_status()
+
+        for seat_row in showtime.get_seat_map():
+            row_frame = tk.Frame(seat_map, bg=self.colors["background"])
+            row_frame.pack(anchor="w", pady=2)
+            row_name = seat_row[0]["seat"].rstrip("0123456789")
+            tk.Label(
+                row_frame,
+                text=row_name,
+                width=3,
+                fg=self.colors["secondary"],
+                bg=self.colors["background"],
+            ).pack(side="left")
+            for seat in seat_row:
+                label = seat["seat"]
+                button = tk.Button(
+                    row_frame,
+                    text=label,
+                    width=5,
+                    padx=2,
+                    pady=4,
+                    relief="flat",
+                    disabledforeground=self.colors["secondary"],
+                    command=lambda seat_label=label: toggle_seat(seat_label),
+                )
+                button.pack(side="left", padx=2)
+                seat_buttons[label] = button
+
+        tk.Button(
+            self.content,
+            text="Auto-assign seats",
+            font=("Arial", 9),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+            activebackground=self.colors["accent"],
+            relief="flat",
+            padx=10,
+            pady=5,
+            cursor="hand2",
+            command=clear_selected_seats,
+        ).pack(anchor="w", pady=(8, 0))
+
+        refresh_seat_buttons()
+
         total_label = tk.Label(
             self.content,
-            text="Total: $12.50",
+            text=f"Total: ${PricingFactory.get_price(ticket_type.get()):.2f}",
             font=("Arial", 18, "bold"),
             fg=self.colors["accent"],
             bg=self.colors["background"],
@@ -567,13 +1674,14 @@ class MovieBookingApp:
         def update_total(*args):
             try:
                 quantity = int(ticket_count.get())
-                total = quantity * 12.50
+                total = quantity * PricingFactory.get_price(ticket_type.get())
 
                 total_label.config(text=f"Total: ${total:.2f}")
             except ValueError:
                 total_label.config(text="Enter a valid quantity")
 
         ticket_count.trace_add("write", update_total)
+        ticket_type.trace_add("write", update_total)
 
         # Confirm booking button
         confirm_button = tk.Button(
@@ -587,7 +1695,12 @@ class MovieBookingApp:
             padx=20,
             pady=10,
             cursor="hand2",
-            command=lambda: self.create_booking(showtime, ticket_count.get()),
+            command=lambda: self.create_booking(
+                showtime,
+                ticket_count.get(),
+                ticket_type.get(),
+                selected_seats.copy() or None,
+            ),
         )
 
         confirm_button.pack(anchor="w")
@@ -597,20 +1710,51 @@ class MovieBookingApp:
             ticket_input.config(state="disabled")
             confirm_button.config(state="disabled")
             total_label.config(text="No seats available")
+        else:
+            ticket_count.trace_add("write", update_seat_status)
+            update_seat_status()
 
-    def create_booking(self, showtime, ticket_count):
+    def create_booking(
+        self,
+        showtime,
+        ticket_count,
+        ticket_type="adult",
+        seats=None,
+    ):
 
         try:
+            if self.current_user is None:
+                messagebox.showerror(
+                    "Booking Error",
+                    "Please log in before booking tickets.",
+                )
+                self.show_login()
+                return
+
             ticket_count = int(ticket_count)
 
             if ticket_count <= 0:
                 raise ValueError("Please select at least one ticket.")
 
             booking = BookingFactory.create_booking(
-                self.next_booking_id, self.customer_id, showtime, ticket_count
+                self.next_booking_id,
+                self.current_user["user_id"],
+                showtime,
+                ticket_count,
+                ticket_type=ticket_type,
+                seats=seats,
             )
 
-            self.bookings.append(booking)
+            try:
+                self.database.save_booking(
+                    booking,
+                    user_id=self.current_user["user_id"],
+                )
+            except Exception:
+                if booking.seats:
+                    showtime.release_seats(booking.seats)
+                raise
+
             self.next_booking_id += 1
 
             messagebox.showinfo(
@@ -620,12 +1764,41 @@ class MovieBookingApp:
 
             self.show_bookings()
 
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             messagebox.showerror("Booking Error", str(error))
 
     def show_bookings(self):
 
         self.clear_content()
+
+        if self.current_user is None:
+            tk.Label(
+                self.content,
+                text="My Bookings",
+                font=("Arial", 28, "bold"),
+                fg=self.colors["text"],
+                bg=self.colors["background"],
+            ).pack(anchor="w", pady=20)
+            tk.Label(
+                self.content,
+                text="Log in to view your bookings.",
+                font=("Arial", 12),
+                fg=self.colors["secondary"],
+                bg=self.colors["background"],
+            ).pack(anchor="w")
+            tk.Button(
+                self.content,
+                text="Log In",
+                font=("Arial", 11, "bold"),
+                fg=self.colors["text"],
+                bg=self.colors["accent"],
+                activebackground="#B20710",
+                relief="flat",
+                padx=18,
+                pady=8,
+                command=self.show_login,
+            ).pack(anchor="w", pady=(15, 0))
+            return
 
         tk.Label(
             self.content,
@@ -635,8 +1808,12 @@ class MovieBookingApp:
             bg=self.colors["background"],
         ).pack(anchor="w", pady=20)
 
+        bookings = self.database.get_user_bookings(
+            self.current_user["user_id"]
+        )
+
         # Check whether the customer has any bookings
-        if not self.bookings:
+        if not bookings:
             tk.Label(
                 self.content,
                 text="You have no bookings yet.",
@@ -647,7 +1824,7 @@ class MovieBookingApp:
             return
 
         # Display each booking
-        for booking in self.bookings:
+        for booking in bookings:
             booking_frame = tk.Frame(
                 self.content, bg=self.colors["panel"], padx=20, pady=15
             )
@@ -677,10 +1854,21 @@ class MovieBookingApp:
 
             tk.Label(
                 booking_frame,
-                text=f"Tickets: {booking.ticket_count}",
+                text=(
+                    f"Tickets: {booking.ticket_count} "
+                    f"({booking.ticket_type})"
+                ),
                 fg=self.colors["text"],
                 bg=self.colors["panel"],
             ).pack(anchor="w")
+
+            if booking.seats:
+                tk.Label(
+                    booking_frame,
+                    text=f"Seats: {', '.join(booking.seats)}",
+                    fg=self.colors["text"],
+                    bg=self.colors["panel"],
+                ).pack(anchor="w")
 
             tk.Label(
                 booking_frame,
