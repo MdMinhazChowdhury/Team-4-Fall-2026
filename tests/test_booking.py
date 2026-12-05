@@ -8,7 +8,7 @@ from unittest import mock #(P:B) needs to restore the price registry
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../src')))
 
 from models import Movie, Showtime, Booking
-from factories import BookingFactory
+from factories import BookingFactory, PricingFactory
 
 #(P:B) Stub class to simulate a showtime with controlled seat availability
 class StubShowtime:
@@ -99,6 +99,23 @@ class Testshowtime(unittest.TestCase):
         self.showtime.update_seats(10)
         self.assertEqual(self.showtime.get_availability(), 0)
 
+    def test_seat_labels_support_rows_after_z(self):
+        showtime = Showtime(
+            2,
+            self.showtime.movie,
+            self.showtime.date,
+            self.showtime.time,
+            271,
+        )
+
+        self.assertEqual(showtime.update_seats(261)[-1], "AA1")
+
+    def test_invalid_manual_reservation_does_not_take_any_seats(self):
+        with self.assertRaises(ValueError):
+            self.showtime.reserve_seat_labels(["A1", "Z99"])
+
+        self.assertEqual(self.showtime.get_availability(), 10)
+
     #(P:B) Booking and booking 
 class TestBookingUnitWithStub(unittest.TestCase):
 
@@ -157,6 +174,55 @@ class TestIntegration(unittest.TestCase):
         self.assertEqual(self.showtime.get_availability(), 0)
         with self.assertRaises(ValueError):
             BookingFactory.create_booking(6, 3, self.showtime, 1)
+
+    def test_booking_assigns_unique_automatic_seats(self):
+        booking = BookingFactory.create_booking(10, 7, self.showtime, 3)
+
+        self.assertEqual(booking.seats, ["A1", "A2", "A3"])
+        self.assertEqual(self.showtime.get_availability(), 7)
+        self.assertTrue(self.showtime.is_seat_taken("A2"))
+
+    def test_booking_accepts_selected_seats_and_rejects_taken_seats(self):
+        booking = BookingFactory.create_booking(
+            10, 7, self.showtime, 2, seats=["A3", "A5"]
+        )
+
+        self.assertEqual(booking.seats, ["A3", "A5"])
+        with self.assertRaisesRegex(ValueError, "already taken"):
+            BookingFactory.create_booking(11, 8, self.showtime, 1, seats=["A3"])
+        self.assertEqual(self.showtime.get_availability(), 8)
+
+    def test_ticket_types_use_their_registered_prices(self):
+        adult = BookingFactory.create_booking(10, 7, self.showtime, 2)
+        child = BookingFactory.create_booking(
+            11, 8, self.showtime, 1, ticket_type="CHILD"
+        )
+        senior = BookingFactory.create_booking(
+            12, 9, self.showtime, 1, ticket_type="senior"
+        )
+
+        self.assertEqual(
+            (adult.total_cost, child.total_cost, senior.total_cost),
+            (25.0, 8.0, 10.0),
+        )
+
+    def test_invalid_ticket_type_does_not_reserve_seats(self):
+        with self.assertRaisesRegex(ValueError, "Unknown ticket type"):
+            BookingFactory.create_booking(
+                10, 7, self.showtime, 1, ticket_type="unknown"
+            )
+        self.assertEqual(self.showtime.get_availability(), 10)
+
+    def test_registered_ticket_type_is_supported(self):
+        PricingFactory.register("member", 7.25)
+        try:
+            booking = BookingFactory.create_booking(
+                10, 7, self.showtime, 2, ticket_type="member"
+            )
+        finally:
+            del PricingFactory._pricing["member"]
+
+        self.assertEqual(booking.total_cost, 14.5)
 
 if __name__ == '__main__':
     unittest.main()
