@@ -8,7 +8,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.factories import BookingFactory
+from src.factories import BookingFactory, PricingFactory
 from src.database import CinemaDatabase
 
 
@@ -789,12 +789,21 @@ class MovieBookingApp:
                 card,
                 text=(
                     f"Tickets: {booking['ticket_count']} | "
+                    f"Type: {booking['ticket_type']} | "
                     f"Total: ${booking['total_cost']:.2f}"
                 ),
                 font=("Arial", 10),
                 fg=self.colors["secondary"],
                 bg=self.colors["panel"],
             ).pack(anchor="w", pady=(3, 0))
+            if booking["seats"]:
+                tk.Label(
+                    card,
+                    text=f"Seats: {', '.join(booking['seats'])}",
+                    font=("Arial", 10),
+                    fg=self.colors["secondary"],
+                    bg=self.colors["panel"],
+                ).pack(anchor="w", pady=(3, 0))
 
     def open_create_account(self):
         window = tk.Toplevel(self.root)
@@ -1483,10 +1492,178 @@ class MovieBookingApp:
 
         ticket_input.pack(anchor="w")
 
-        # Display total price
+        tk.Label(
+            self.content,
+            text="Ticket type:",
+            font=("Arial", 12),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(15, 5))
+
+        pricing = PricingFactory.get_pricing()
+        ticket_type = tk.StringVar(value="adult")
+        ticket_type_input = ttk.Combobox(
+            self.content,
+            textvariable=ticket_type,
+            values=list(pricing),
+            state="readonly",
+            width=12,
+        )
+        ticket_type_input.pack(anchor="w")
+
+        tk.Label(
+            self.content,
+            text="Choose seats (or leave unselected for automatic assignment):",
+            font=("Arial", 12),
+            fg=self.colors["text"],
+            bg=self.colors["background"],
+        ).pack(anchor="w", pady=(15, 5))
+
+        selected_seats = []
+        seat_buttons = {}
+        seat_map = tk.Frame(self.content, bg=self.colors["background"])
+        seat_map.pack(anchor="w")
+        seat_legend = tk.Frame(self.content, bg=self.colors["background"])
+        seat_legend.pack(anchor="w", pady=(5, 0))
+        for label, color in (
+            ("Available", self.colors["panel"]),
+            ("Selected", self.colors["accent"]),
+            ("Taken", "#555555"),
+        ):
+            tk.Label(
+                seat_legend,
+                text="  ",
+                bg=color,
+            ).pack(side="left", padx=(0, 4))
+            tk.Label(
+                seat_legend,
+                text=label,
+                fg=self.colors["secondary"],
+                bg=self.colors["background"],
+            ).pack(side="left", padx=(0, 12))
+
+        selected_seat_label = tk.Label(
+            self.content,
+            text="Seats will be assigned automatically.",
+            font=("Arial", 10),
+            fg=self.colors["secondary"],
+            bg=self.colors["background"],
+        )
+        selected_seat_label.pack(anchor="w", pady=(8, 0))
+
+        def refresh_seat_buttons():
+            selected = set(selected_seats)
+            for label, button in seat_buttons.items():
+                if showtime.is_seat_taken(label):
+                    button.config(
+                        state="disabled",
+                        bg="#555555",
+                        fg=self.colors["secondary"],
+                        disabledforeground=self.colors["secondary"],
+                        cursor="arrow",
+                    )
+                elif label in selected:
+                    button.config(
+                        state="normal",
+                        bg=self.colors["accent"],
+                        fg=self.colors["text"],
+                        cursor="hand2",
+                    )
+                elif len(selected) >= int(ticket_count.get()):
+                    button.config(
+                        state="disabled",
+                        bg=self.colors["panel"],
+                        fg=self.colors["secondary"],
+                        disabledforeground=self.colors["secondary"],
+                        cursor="arrow",
+                    )
+                else:
+                    button.config(
+                        state="normal",
+                        bg=self.colors["panel"],
+                        fg=self.colors["text"],
+                        cursor="hand2",
+                    )
+
+        def update_seat_status():
+            count = int(ticket_count.get())
+            refresh_seat_buttons()
+            if selected_seats:
+                selected_seat_label.config(
+                    text=(
+                        f"Selected {len(selected_seats)} of {count}: "
+                        f"{', '.join(selected_seats)}"
+                    )
+                )
+                can_confirm = len(selected_seats) == count
+            else:
+                selected_seat_label.config(
+                    text="Seats will be assigned automatically."
+                )
+                can_confirm = True
+
+            if showtime.get_availability() == 0:
+                can_confirm = False
+            confirm_button.config(
+                state="normal" if can_confirm else "disabled"
+            )
+
+        def toggle_seat(label):
+            if label in selected_seats:
+                selected_seats.remove(label)
+            elif len(selected_seats) < int(ticket_count.get()):
+                selected_seats.append(label)
+            update_seat_status()
+
+        def clear_selected_seats():
+            selected_seats.clear()
+            update_seat_status()
+
+        for seat_row in showtime.get_seat_map():
+            row_frame = tk.Frame(seat_map, bg=self.colors["background"])
+            row_frame.pack(anchor="w", pady=2)
+            row_name = seat_row[0]["seat"].rstrip("0123456789")
+            tk.Label(
+                row_frame,
+                text=row_name,
+                width=3,
+                fg=self.colors["secondary"],
+                bg=self.colors["background"],
+            ).pack(side="left")
+            for seat in seat_row:
+                label = seat["seat"]
+                button = tk.Button(
+                    row_frame,
+                    text=label,
+                    width=5,
+                    padx=2,
+                    pady=4,
+                    relief="flat",
+                    disabledforeground=self.colors["secondary"],
+                    command=lambda seat_label=label: toggle_seat(seat_label),
+                )
+                button.pack(side="left", padx=2)
+                seat_buttons[label] = button
+
+        tk.Button(
+            self.content,
+            text="Auto-assign seats",
+            font=("Arial", 9),
+            fg=self.colors["text"],
+            bg=self.colors["panel"],
+            activebackground=self.colors["accent"],
+            relief="flat",
+            padx=10,
+            pady=5,
+            cursor="hand2",
+            command=clear_selected_seats,
+        ).pack(anchor="w", pady=(8, 0))
+
+        refresh_seat_buttons()
+
         total_label = tk.Label(
             self.content,
-            text="Total: $12.50",
+            text=f"Total: ${PricingFactory.get_price(ticket_type.get()):.2f}",
             font=("Arial", 18, "bold"),
             fg=self.colors["accent"],
             bg=self.colors["background"],
@@ -1497,13 +1674,14 @@ class MovieBookingApp:
         def update_total(*args):
             try:
                 quantity = int(ticket_count.get())
-                total = quantity * 12.50
+                total = quantity * PricingFactory.get_price(ticket_type.get())
 
                 total_label.config(text=f"Total: ${total:.2f}")
             except ValueError:
                 total_label.config(text="Enter a valid quantity")
 
         ticket_count.trace_add("write", update_total)
+        ticket_type.trace_add("write", update_total)
 
         # Confirm booking button
         confirm_button = tk.Button(
@@ -1517,7 +1695,12 @@ class MovieBookingApp:
             padx=20,
             pady=10,
             cursor="hand2",
-            command=lambda: self.create_booking(showtime, ticket_count.get()),
+            command=lambda: self.create_booking(
+                showtime,
+                ticket_count.get(),
+                ticket_type.get(),
+                selected_seats.copy() or None,
+            ),
         )
 
         confirm_button.pack(anchor="w")
@@ -1527,8 +1710,17 @@ class MovieBookingApp:
             ticket_input.config(state="disabled")
             confirm_button.config(state="disabled")
             total_label.config(text="No seats available")
+        else:
+            ticket_count.trace_add("write", update_seat_status)
+            update_seat_status()
 
-    def create_booking(self, showtime, ticket_count):
+    def create_booking(
+        self,
+        showtime,
+        ticket_count,
+        ticket_type="adult",
+        seats=None,
+    ):
 
         try:
             if self.current_user is None:
@@ -1549,12 +1741,19 @@ class MovieBookingApp:
                 self.current_user["user_id"],
                 showtime,
                 ticket_count,
+                ticket_type=ticket_type,
+                seats=seats,
             )
 
-            self.database.save_booking(
-                booking,
-                user_id=self.current_user["user_id"],
-            )
+            try:
+                self.database.save_booking(
+                    booking,
+                    user_id=self.current_user["user_id"],
+                )
+            except Exception:
+                if booking.seats:
+                    showtime.release_seats(booking.seats)
+                raise
 
             self.next_booking_id += 1
 
@@ -1565,7 +1764,7 @@ class MovieBookingApp:
 
             self.show_bookings()
 
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             messagebox.showerror("Booking Error", str(error))
 
     def show_bookings(self):
@@ -1655,10 +1854,21 @@ class MovieBookingApp:
 
             tk.Label(
                 booking_frame,
-                text=f"Tickets: {booking.ticket_count}",
+                text=(
+                    f"Tickets: {booking.ticket_count} "
+                    f"({booking.ticket_type})"
+                ),
                 fg=self.colors["text"],
                 bg=self.colors["panel"],
             ).pack(anchor="w")
+
+            if booking.seats:
+                tk.Label(
+                    booking_frame,
+                    text=f"Seats: {', '.join(booking.seats)}",
+                    fg=self.colors["text"],
+                    bg=self.colors["panel"],
+                ).pack(anchor="w")
 
             tk.Label(
                 booking_frame,
