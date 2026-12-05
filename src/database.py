@@ -1,5 +1,6 @@
 import sqlite3
 import hashlib
+import json
 import os
 import secrets
 from pathlib import Path
@@ -92,11 +93,28 @@ class CinemaDatabase:
                     ticket_count INTEGER NOT NULL CHECK (ticket_count > 0),
                     total_cost REAL NOT NULL,
                     status TEXT NOT NULL DEFAULT 'Confirmed',
+                    ticket_type TEXT NOT NULL DEFAULT 'adult',
+                    seats TEXT NOT NULL DEFAULT '[]',
                     FOREIGN KEY (user_id) REFERENCES users(user_id),
                     FOREIGN KEY (showtime_id) REFERENCES showtimes(showtime_id)
                 );
                 """
             )
+
+            booking_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(bookings)")
+            }
+            if "ticket_type" not in booking_columns:
+                connection.execute(
+                    "ALTER TABLE bookings ADD COLUMN ticket_type "
+                    "TEXT NOT NULL DEFAULT 'adult'"
+                )
+            if "seats" not in booking_columns:
+                connection.execute(
+                    "ALTER TABLE bookings ADD COLUMN seats "
+                    "TEXT NOT NULL DEFAULT '[]'"
+                )
 
             if seed:
                 movie_count = connection.execute(
@@ -258,25 +276,75 @@ class CinemaDatabase:
                     (movie_id,),
                 ).fetchall()
 
-        return [
-            Showtime(
-                row["showtime_id"],
-                Movie(
-                    row["movie_id"],
-                    row["title"],
-                    row["description"],
-                    row["rating"],
-                    row["runtime"],
-                ),
-                row["show_date"],
-                row["show_time"],
-                row["available_seats"],
-            )
-            for row in rows
-        ]
+            showtimes = []
+            for row in rows:
+                capacity, taken_seats = self._get_showtime_seat_state(
+                    connection,
+                    row["showtime_id"],
+                    row["available_seats"],
+                )
+                showtimes.append(
+                    Showtime(
+                        row["showtime_id"],
+                        Movie(
+                            row["movie_id"],
+                            row["title"],
+                            row["description"],
+                            row["rating"],
+                            row["runtime"],
+                        ),
+                        row["show_date"],
+                        row["show_time"],
+                        capacity,
+                        taken_seats=taken_seats,
+                    )
+                )
+
+        return showtimes
+
+    @staticmethod
+    def _get_showtime_seat_state(connection, showtime_id, available_seats):
+        rows = connection.execute(
+            """
+            SELECT ticket_count, seats
+            FROM bookings
+            WHERE showtime_id = ?
+            ORDER BY booking_id
+            """,
+            (showtime_id,),
+        ).fetchall()
+        capacity = available_seats + sum(row["ticket_count"] for row in rows)
+
+        try:
+            recorded_seats = [
+                seat
+                for row in rows
+                for seat in json.loads(row["seats"] or "[]")
+            ]
+        except (TypeError, json.JSONDecodeError) as error:
+            raise ValueError("Stored seat data is invalid.") from error
+
+        seat_state = Showtime(
+            showtime_id,
+            None,
+            "",
+            "",
+            capacity,
+            taken_seats=recorded_seats,
+        )
+        recorded_count = len(recorded_seats)
+        unrecorded_count = sum(row["ticket_count"] for row in rows) - recorded_count
+        if unrecorded_count < 0:
+            raise ValueError("Stored seat data does not match booking counts.")
+        if unrecorded_count:
+            seat_state.update_seats(unrecorded_count)
+        if seat_state.get_availability() != available_seats:
+            raise ValueError("Stored bookings do not match showtime availability.")
+        return capacity, seat_state.get_taken_seats()
 
     def save_booking(self, booking, user_id=None):
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             showtime_row = connection.execute(
                 """
                 SELECT available_seats
@@ -291,12 +359,32 @@ class CinemaDatabase:
             if showtime_row["available_seats"] < booking.ticket_count:
                 raise ValueError("Not enough available seats for this showtime.")
 
+            capacity, taken_seats = self._get_showtime_seat_state(
+                connection,
+                booking.showtime.showtime_id,
+                showtime_row["available_seats"],
+            )
+            seat_state = Showtime(
+                booking.showtime.showtime_id,
+                booking.showtime.movie,
+                booking.showtime.date,
+                booking.showtime.time,
+                capacity,
+                taken_seats=taken_seats,
+            )
+            if booking.seats:
+                if len(booking.seats) != booking.ticket_count:
+                    raise ValueError("Number of seats must match the ticket count.")
+                chosen_seats = seat_state.reserve_seat_labels(booking.seats)
+            else:
+                chosen_seats = seat_state.update_seats(booking.ticket_count)
+
             cursor = connection.execute(
                 """
                 INSERT INTO bookings
                     (booking_id, user_id, showtime_id, ticket_count,
-                     total_cost, status)
-                VALUES (?, ?, ?, ?, ?, ?)
+                     total_cost, status, ticket_type, seats)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     booking.booking_id,
@@ -305,6 +393,8 @@ class CinemaDatabase:
                     booking.ticket_count,
                     booking.total_cost,
                     booking.status,
+                    booking.ticket_type,
+                    json.dumps(chosen_seats),
                 ),
             )
             connection.execute(
@@ -316,6 +406,7 @@ class CinemaDatabase:
                 (booking.ticket_count, booking.showtime.showtime_id),
             )
 
+        booking.seats = chosen_seats
         return cursor.lastrowid
 
     def get_user_bookings(self, user_id):
@@ -323,6 +414,7 @@ class CinemaDatabase:
             rows = connection.execute(
                 """
                 SELECT b.booking_id, b.ticket_count, b.total_cost, b.status,
+                       b.ticket_type, b.seats,
                        s.showtime_id, s.show_date, s.show_time, s.available_seats,
                        m.movie_id, m.title, m.description, m.rating, m.runtime
                 FROM bookings b
@@ -334,11 +426,14 @@ class CinemaDatabase:
                 (user_id,),
             ).fetchall()
 
-        return [
-            Booking(
-                row["booking_id"],
-                user_id,
-                Showtime(
+            bookings = []
+            for row in rows:
+                capacity, taken_seats = self._get_showtime_seat_state(
+                    connection,
+                    row["showtime_id"],
+                    row["available_seats"],
+                )
+                showtime = Showtime(
                     row["showtime_id"],
                     Movie(
                         row["movie_id"],
@@ -349,12 +444,22 @@ class CinemaDatabase:
                     ),
                     row["show_date"],
                     row["show_time"],
-                    row["available_seats"],
-                ),
-                row["ticket_count"],
-            )
-            for row in rows
-        ]
+                    capacity,
+                    taken_seats=taken_seats,
+                )
+                bookings.append(
+                    Booking(
+                        row["booking_id"],
+                        user_id,
+                        showtime,
+                        row["ticket_count"],
+                        row["ticket_type"],
+                        json.loads(row["seats"] or "[]"),
+                        total_cost=row["total_cost"],
+                    )
+                )
+
+        return bookings
 
     def get_next_booking_id(self):
         with self.connect() as connection:
@@ -572,7 +677,7 @@ class CinemaDatabase:
                 SELECT b.booking_id, b.user_id, u.username,
                        b.showtime_id, m.title AS movie_title,
                        s.show_date, s.show_time, b.ticket_count,
-                       b.total_cost, b.status
+                       b.total_cost, b.status, b.ticket_type, b.seats
                 FROM bookings b
                 LEFT JOIN users u ON u.user_id = b.user_id
                 JOIN showtimes s ON s.showtime_id = b.showtime_id
@@ -593,6 +698,8 @@ class CinemaDatabase:
                 "ticket_count": row["ticket_count"],
                 "total_cost": row["total_cost"],
                 "status": row["status"],
+                "ticket_type": row["ticket_type"],
+                "seats": json.loads(row["seats"] or "[]"),
             }
             for row in rows
         ]
