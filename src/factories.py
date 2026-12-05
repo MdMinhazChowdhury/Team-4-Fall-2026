@@ -21,7 +21,7 @@ class BookingFactory:
         if seats is not None:
             if not isinstance(seats, (list,tuple)) or len(seats) != ticket_count:
                 raise ValueError("Number of seats must match the ticket count.")
-            chosen = showtime.reserve_seats_labels(seats)
+            chosen = showtime.reserve_seat_labels(seats)
         else:
             if showtime.get_availability() < ticket_count:
                 raise ValueError("Not enough available seats for this showtime.")
@@ -38,29 +38,29 @@ class BookingFactory:
 
 class PricingFactory:
      _pricing = {
-        "adult": 12.00,
+        "adult": 12.50,
         "child": 8.00,
         "senior": 10.00 
         }
     @staticmethod
     def normalize_type(ticket_type) -> str:
-        key = ticket_type.strip().lower() if isinstance(ticker_type, str) else None
+        key = ticket_type.strip().lower() if isinstance(ticket_type, str) else None
         if key not in PricingFactory._pricing:
             raise ValueError(f"Unknown ticket type: {ticket_type}")
         return key
     @staticmethod
     def get_price(ticket_type: str) -> float:
-        return PricingFactory._prices[PricingFactory.normalize_type(ticket_type)]
+        return PricingFactory._pricing[PricingFactory.normalize_type(ticket_type)]
     @staticmethod
-    def get_prices() -> dict:
-        return dict(PricingFactory._prices)
+    def get_pricing() -> dict:
+        return dict(PricingFactory._pricing)
 
     #(P:B) adds a new ticket type or changes a price, the price has to be a real number greater than zero
     @staticmethod
     def register(ticket_type, price) -> None:
         if not isinstance(ticket_type, str) or not ticket_type.strip():
             raise ValueError("Ticket type can not be empty")
-        if not isinstance(price, bool) or not isinstance(price, (int, float)) or price != price or price in (float("inf"), float("-inf")) or price <= 0:
+        if isinstance(price, bool) or not isinstance(price, (int, float)) or price != price or price in (float("inf"), float("-inf")) or price <= 0:
             raise ValueError("Price must be a real number greater than zero.")
         PricingFactory._pricing[ticket_type.strip().lower()] = float(price)
         

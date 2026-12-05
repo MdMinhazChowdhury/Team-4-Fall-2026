@@ -1,5 +1,6 @@
 # src/models.py
-
+#(P:B) re is used to read seat names like A1 and B12
+import re
 class Movie:
     def __init__(self, movie_id: int, title: str, description: str, rating: str, runtime: int):
         self.movie_id = movie_id
