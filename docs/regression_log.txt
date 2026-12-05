@@ -1,0 +1,37 @@
+test_boundary_condition_exact_seats (test_booking.TestBookingSystem.test_boundary_condition_exact_seats)
+Boundary Test: Book the exact number of all remaining available seats. ... ok
+test_rainy_day_overbooking (test_booking.TestBookingSystem.test_rainy_day_overbooking)
+Rainy Day Test: Attempting to book more seats than available should raise an error. ... ok
+test_sunny_day_booking (test_booking.TestBookingSystem.test_sunny_day_booking)
+Sunny Day Test: Successfully book a standard number of seats. ... ok
+test_boundary_booking_cost_one_ticket (test_booking.TestBookingUnitWithStub.test_boundary_booking_cost_one_ticket) ... ok
+test_boundary_factory_exact_seats (test_booking.TestBookingUnitWithStub.test_boundary_factory_exact_seats) ... ok
+test_rainy_factory_refuses_and_deducts_nothing (test_booking.TestBookingUnitWithStub.test_rainy_factory_refuses_and_deducts_nothing) ... ok
+test_sunny_booking_cost (test_booking.TestBookingUnitWithStub.test_sunny_booking_cost) ... ok
+test_sunny_factory_deducts_seats_once (test_booking.TestBookingUnitWithStub.test_sunny_factory_deducts_seats_once) ... ok
+test_boundary_last_seat_then_one_too_many (test_booking.TestIntegration.test_boundary_last_seat_then_one_too_many) ... ok
+test_rainy_failed_booking_leaves_seats_unchanged (test_booking.TestIntegration.test_rainy_failed_booking_leaves_seats_unchanged) ... ok
+test_sunny_full_booking_flow (test_booking.TestIntegration.test_sunny_full_booking_flow) ... ok
+test_boundary_movie_info_shortest_runtime (test_booking.TestMovieUnit.test_boundary_movie_info_shortest_runtime) ... ok
+test_sunny_movie_info_text (test_booking.TestMovieUnit.test_sunny_movie_info_text) ... ok
+test_sunny_movie_its_details (test_booking.TestMovieUnit.test_sunny_movie_its_details) ... ok
+test_boundary_update_seats_to_zero (test_booking.Testshowtime.test_boundary_update_seats_to_zero) ... ok
+test_sunny_update_seats_removes_seats (test_booking.Testshowtime.test_sunny_update_seats_removes_seats) ... ok
+test_create_100000_availability_checks_under_one_second (test_nonfunctional.TestPerformance.test_create_100000_availability_checks_under_one_second) ... ok
+test_create_10000_bookings_under_two_seconds (test_nonfunctional.TestPerformance.test_create_10000_bookings_under_two_seconds) ... ok
+test_create_1000_bookings_under_one_second (test_nonfunctional.TestPerformance.test_create_1000_bookings_under_one_second) ... ok
+test_huge_ticket_count_regected (test_nonfunctional.TestSecurityInputValidation.test_huge_ticket_count_regected) ... ok
+test_non_integer_tickets_rejected (test_nonfunctional.TestSecurityInputValidation.test_non_integer_tickets_rejected) ... ok
+test_update_seats_cannot_be_negative (test_nonfunctional.TestSecurityInputValidation.test_update_seats_cannot_be_negative) ... ok
+test_zero_tickets_rejected (test_nonfunctional.TestSecurityInputValidation.test_zero_tickets_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.021s
+
+OK
+
+ 100000 availability checks performed in 0.0074 seconds
+
+ 10000 bookings created in 0.0095 seconds
+
+ 1000 bookings created in 0.0010 seconds
